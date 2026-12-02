@@ -117,7 +117,7 @@ YYYY-MM/sensor_<id>_<start YYYYMMDD>_<end YYYYMMDD>.feather
 Artifacts are deleted after 90 days, so copy them somewhere permanent. Every data file name is unique, so you can merge artifacts into one dataset without overwriting anything:
 
 ```bash
-rsync -a --ignore-existing downloads/purpleair-*/20??-??/ ~/path/to/dataset/
+rsync -a --ignore-existing downloads/purpleair-*/20??-?? ~/path/to/dataset/   # no trailing slash: keeps the YYYY-MM folders
 ```
 
 Don't merge the `download_progress.feather` files. Each one only describes its own run.

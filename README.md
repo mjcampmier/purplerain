@@ -46,7 +46,9 @@ python scripts/download_all.py --start 2025-10-01 --end 2025-11-01
 python scripts/download_all.py --help
 ```
 
-`--end` is exclusive. To read the sensor table from another file (feather or CSV, optionally gzipped) or write elsewhere, pass `--history` and `--output-dir`.
+`--end` is exclusive. To read the sensor table from another file (feather or CSV, optionally gzipped) or write elsewhere, pass `--history` and `--output-dir`. The table can be a full deployment history or just a list of sensor IDs and read keys.
+
+Dates are in UTC unless you pass `--timezone` (for example, `--timezone Asia/Phnom_Penh`). Then dates are read as local dates and month folders follow local calendar months.
 
 You can re-run the same command to resume an interrupted download or retry failed chunks. The script exits with status 1 if any chunk failed.
 
@@ -99,7 +101,7 @@ output_dir/
     └── sensor_<id>_<start YYYYMMDD>_<end YYYYMMDD>.feather
 ```
 
-Each file holds one sensor's data for one chunk and has a UTC `time_stamp` column plus the requested fields. Chunks never cross a calendar-month boundary (in UTC), so each `YYYY-MM/` folder holds only that month's data. The end date in the filename is exclusive.
+Each file holds one sensor's data for one chunk and has a UTC `time_stamp` column plus the requested fields. Chunks never cross a calendar-month boundary (in UTC, or the `--timezone` zone), so each `YYYY-MM/` folder holds only that month's data. The end date in the filename is exclusive.
 
 PurpleAir allows at most 30 days of raw data per request, so a 31-day month is saved as two files: days 1–30 and day 31.
 

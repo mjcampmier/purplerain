@@ -45,12 +45,15 @@ class PurpleAirNetworkDownloader:
             download_progress.feather
             YYYY-MM/sensor_<id>_<start YYYYMMDD>_<end YYYYMMDD>.feather
 
-    Chunks never cross a calendar-month boundary (in UTC), so each ``YYYY-MM``
-    folder holds only that month's data. Each chunk has its own file, named by
-    its start and exclusive end date. Existing data files are never overwritten:
-    a file already on disk counts as a completed download of that chunk.
+    Chunks never cross a calendar-month boundary, so each ``YYYY-MM`` folder
+    holds only that month's data. Months follow the time zone of the sensors'
+    ``start_date`` values (UTC when they have none). Each chunk has its own
+    file, named by its start and exclusive end date. Existing data files are
+    never overwritten: a file already on disk counts as a completed download of
+    that chunk.
 
-    Do not run two downloaders against the same ``output_dir`` at once.
+    Do not run two downloaders against the same ``output_dir`` at once, and use
+    the same time zone for every download into one ``output_dir``.
 
     Args:
         client: Configured :class:`PurpleAirClient`.
@@ -95,6 +98,23 @@ class PurpleAirNetworkDownloader:
                 strict=True,
             )
         )
+
+    def _check_timezone(self, tz: object) -> None:
+        """Refuse to mix time zones in one output directory.
+
+        Month folders and file names follow the time zone of the chunk dates, so
+        chunks in another zone would overlap the ones already downloaded.
+        """
+        if self.progress_df.empty:
+            return
+        done_tz = self.progress_df["chunk_start"].dt.tz
+        if str(done_tz) != str(tz):
+            raise ValueError(
+                f"{self.output_dir} holds chunks in time zone "
+                f"{done_tz or 'UTC (naive)'}, but these dates are in "
+                f"{tz or 'UTC (naive)'}. Use the same time zone, or a new output "
+                "directory."
+            )
 
     def _is_chunk_downloaded(
         self, sensor_id: int, chunk_start: pd.Timestamp, chunk_end: pd.Timestamp
@@ -207,6 +227,8 @@ class PurpleAirNetworkDownloader:
                 sensor.start_date, sensor.end_date
             )
         ]
+        if plan:
+            self._check_timezone(plan[0][1].tz)
         logger.info(
             "Planning %d chunks for %d sensors into %s",
             len(plan),

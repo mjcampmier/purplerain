@@ -3,6 +3,7 @@ import pytest
 import requests
 
 from purplerain import PurpleAirNetworkDownloader
+from purplerain.client import to_utc
 from purplerain.downloader import _write_feather_atomic
 
 
@@ -17,7 +18,7 @@ class FakeClient:
         self.calls.append((sensor_id, start, end, kwargs))
         if sensor_id in self.fail_sensors:
             raise requests.HTTPError("boom")
-        index = pd.DatetimeIndex([pd.Timestamp(start, tz="UTC")], name="time_stamp")
+        index = pd.DatetimeIndex([to_utc(start)], name="time_stamp")
         return pd.DataFrame({"humidity": [sensor_id]}, index=index)
 
 
@@ -72,6 +73,42 @@ def test_each_month_folder_holds_only_that_month(tmp_path, sensors):
     ]
     df = pd.read_feather(tmp_path / files[0])
     assert list(df.columns) == ["time_stamp", "humidity"]
+
+
+def test_month_folders_follow_the_local_time_zone(tmp_path):
+    local = "Asia/Phnom_Penh"  # UTC+7
+    sensors = pd.DataFrame(
+        {
+            "sensor_id": [101],
+            "start_date": pd.Timestamp("2026-05-01", tz=local),
+            "end_date": pd.Timestamp("2026-07-01", tz=local),
+        }
+    )
+    client = FakeClient()
+    PurpleAirNetworkDownloader(client, tmp_path).download_network_data(sensors)
+
+    files = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.glob("*/*.feather"))
+    assert files == [
+        "2026-05/sensor_101_20260501_20260531.feather",
+        "2026-05/sensor_101_20260531_20260601.feather",
+        "2026-06/sensor_101_20260601_20260701.feather",
+    ]
+    # Requests start at local midnight, and stored timestamps stay in UTC.
+    assert to_utc(client.calls[0][1]) == pd.Timestamp("2026-04-30 17:00", tz="UTC")
+    df = pd.read_feather(tmp_path / files[0])
+    assert str(df["time_stamp"].dt.tz) == "UTC"
+
+    # Resuming in the same time zone skips everything.
+    again = FakeClient()
+    PurpleAirNetworkDownloader(again, tmp_path).download_network_data(sensors)
+    assert again.calls == []
+
+    # Mixing time zones in one output directory is refused.
+    utc = sensors.assign(
+        start_date=pd.Timestamp("2026-05-01"), end_date=pd.Timestamp("2026-06-01")
+    )
+    with pytest.raises(ValueError, match="time zone"):
+        PurpleAirNetworkDownloader(FakeClient(), tmp_path).download_network_data(utc)
 
 
 def test_existing_files_are_never_overwritten(tmp_path, sensors):

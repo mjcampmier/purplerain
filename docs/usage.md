@@ -15,23 +15,36 @@ python scripts/download_all.py --history sensors.csv.gz --output-dir data \
 
 `--end` is exclusive. Every option is listed in the {doc}`cli`.
 
-### Sensor history table
+### Sensor table
 
-The script needs a table describing each deployment. It can be a feather file or a CSV (optionally gzipped), and other columns are ignored.
+The script reads a table of sensors from a feather file or a CSV (optionally gzipped). Columns not listed here are ignored.
 
-| Column | Meaning |
-| --- | --- |
-| `purpleair_sensor_index` | PurpleAir sensor ID |
-| `private_key` | Sensor read key (blank for public sensors) |
-| `effective_date` | Date the deployment started |
-| `discontinue_date` | Date the deployment ended (blank if still active) |
+| Column | Required | Meaning |
+| --- | --- | --- |
+| `purpleair_sensor_index`, `sensor_index` or `sensor_id` | yes | PurpleAir sensor ID |
+| `private_key` or `read_key` | no | Sensor read key (blank for public sensors) |
+| `effective_date` | no | Date the deployment started |
+| `discontinue_date` | no | Date the deployment ended (blank if still active) |
 
 These options decide which sensors are downloaded:
 
-- **`--installed-after`:** only sensors whose deployment started on or after this date. The default, `2024-03-01`, selects SAMOSA Phase 2; use an earlier date to include Phase 1.
+- **`--installed-after`:** only sensors whose deployment started on or after this date. The default, `2024-03-01`, selects SAMOSA Phase 2; use an earlier date to include Phase 1. This option is ignored if the table has no `effective_date` column.
 - **The window:** only sensors whose deployment overlaps `[--start, --end)`.
 
-Each selected sensor is downloaded from `--start` until the earlier of its discontinue date and `--end`. A sensor that appears in several deployment rows is downloaded once.
+Each selected sensor is downloaded from `--start` until the earlier of its discontinue date and `--end`. A sensor that appears in several deployment rows is downloaded once. If the table has no deployment dates, every sensor in it is downloaded for the whole window.
+
+### Time zones
+
+By default, all dates are in UTC and month folders follow UTC calendar months. For a network in another time zone, pass `--timezone` with an IANA time zone name:
+
+```bash
+python scripts/download_all.py --history sensors.csv --timezone Asia/Phnom_Penh \
+    --start 2026-05-01 --end 2026-12-01
+```
+
+`--start`, `--end`, `--installed-after` and the table's dates are then read as local dates, and each `YYYY-MM/` folder holds one local calendar month. The `time_stamp` column in the data files stays in UTC.
+
+Use the same `--timezone` for every run into one output directory. The downloader refuses to mix time zones, because the month folders would overlap.
 
 ## Library
 
@@ -82,7 +95,7 @@ output_dir/
 ```
 
 - **One file per request.** Each file holds one sensor's data for one request (a "chunk"). It has a UTC `time_stamp` column plus one column per requested field. The end date in the file name is exclusive.
-- **Folders match their month.** Requests never cross a calendar-month boundary (in UTC), so every `YYYY-MM/` folder holds only that month's data.
+- **Folders match their month.** Requests never cross a calendar-month boundary, so every `YYYY-MM/` folder holds only that month's data. Months are in UTC, or in the time zone set by `--timezone`.
 - **31-day months need two files.** PurpleAir allows at most 30 days of raw data per request, so these months are saved as days 1–30 and then day 31.
 - **Nothing is overwritten.** If a file is already on disk, that chunk counts as downloaded and the file is left alone. Don't point two downloads at the same `output_dir` at the same time.
 - **Empty periods are retried.** A period with no data isn't recorded as done, so the next run checks it again.

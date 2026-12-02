@@ -36,7 +36,10 @@ def test_build_download_table_selects_and_clips_windows():
         }
     )
     out = download_all.build_download_table(
-        history, ts("2024-03-01"), ts("2024-12-01"), ts("2025-01-01")
+        download_all.standardize_columns(history),
+        ts("2024-03-01"),
+        ts("2024-12-01"),
+        ts("2025-01-01"),
     )
 
     assert out["sensor_id"].tolist() == [1, 2, 5]
@@ -63,9 +66,9 @@ def test_read_history_from_gzipped_csv(tmp_path):
 
     history = download_all.read_history(path)
 
-    assert list(history.columns) == list(download_all.HISTORY_COLUMNS)
-    assert pd.api.types.is_datetime64_any_dtype(history["effective_date"])
-    assert pd.api.types.is_datetime64_any_dtype(history["discontinue_date"])
+    assert list(history.columns) == ["sensor_id", "read_key", "start_date", "end_date"]
+    assert pd.api.types.is_datetime64_any_dtype(history["start_date"])
+    assert pd.api.types.is_datetime64_any_dtype(history["end_date"])
     out = download_all.build_download_table(
         history,
         pd.Timestamp("2024-03-01"),
@@ -88,3 +91,96 @@ def test_history_and_output_dir_replace_data_dir(tmp_path, monkeypatch):
 
     with pytest.raises(SystemExit):
         download_all.parse_args(["--history", "s.csv.gz"])
+
+
+def test_sensor_list_without_dates_downloads_every_sensor(tmp_path):
+    path = tmp_path / "sensors.csv"
+    pd.DataFrame(
+        {
+            "location": ["A", "B", "C"],
+            "sensor_index": [3, 1, 2],
+            "read_key": ["0123", None, "KEY2"],  # leading zero must survive
+            "lat": [11.3, 11.4, 10.8],
+        }
+    ).to_csv(path, index=False)
+
+    history = download_all.read_history(path, "Asia/Phnom_Penh")
+    assert list(history.columns) == ["sensor_id", "read_key"]
+
+    args = download_all.parse_args(
+        [
+            *("--history", str(path), "--output-dir", str(tmp_path)),
+            *("--timezone", "Asia/Phnom_Penh"),
+            *("--start", "2026-05-01", "--end", "2026-12-01"),
+        ]
+    )
+    # The default --installed-after (2024) is ignored: there is no effective_date.
+    out = download_all.build_download_table(
+        history, args.installed_after, args.start, args.end
+    )
+
+    assert out["sensor_id"].tolist() == [1, 2, 3]
+    assert out["read_key"].tolist()[1:] == ["KEY2", "0123"]
+    assert pd.isna(out["read_key"].iloc[0])
+    start = pd.Timestamp("2026-05-01", tz="Asia/Phnom_Penh")
+    assert (out["start_date"] == start).all()
+    assert (out["end_date"] == pd.Timestamp("2026-12-01", tz="Asia/Phnom_Penh")).all()
+    assert start == pd.Timestamp("2026-04-30 17:00", tz="UTC")
+
+
+def test_timezone_applies_to_options_and_history_dates(tmp_path):
+    path = tmp_path / "history.csv"
+    pd.DataFrame(
+        {
+            "purpleair_sensor_index": [1, 2],
+            "private_key": ["a", "b"],
+            "effective_date": ["2026-03-01", "2026-03-01"],
+            "discontinue_date": [None, "2026-06-15"],
+        }
+    ).to_csv(path, index=False)
+    args = download_all.parse_args(
+        [
+            *("--history", str(path), "--output-dir", str(tmp_path)),
+            *("--timezone", "Asia/Phnom_Penh", "--installed-after", "2026-01-01"),
+            *("--start", "2026-05-01", "--end", "2026-12-01"),
+        ]
+    )
+    history = download_all.read_history(path, args.timezone)
+    out = download_all.build_download_table(
+        history, args.installed_after, args.start, args.end
+    )
+
+    local = "Asia/Phnom_Penh"
+    assert str(args.installed_after.tz) == local
+    assert out["end_date"].tolist() == [
+        pd.Timestamp("2026-12-01", tz=local),
+        pd.Timestamp("2026-06-15", tz=local),
+    ]
+
+
+def test_default_timezone_leaves_dates_naive(tmp_path):
+    args = download_all.parse_args(
+        ["--history", "s.csv", "--output-dir", str(tmp_path), "--start", "2025-10-01"]
+    )
+    assert args.timezone is None
+    assert args.start == pd.Timestamp("2025-10-01")
+    assert args.start.tzinfo is None
+
+
+def test_unknown_timezone_is_rejected(tmp_path):
+    with pytest.raises(SystemExit):
+        download_all.parse_args(
+            [
+                "--history",
+                "s.csv",
+                "--output-dir",
+                str(tmp_path),
+                "--timezone",
+                "Phnom Penh",
+            ]
+        )
+
+
+def test_sensor_table_without_id_column_is_rejected():
+    with pytest.raises(ValueError, match="sensor ID column"):
+        download_all.standardize_columns(pd.DataFrame({"read_key": ["a"]}))

@@ -20,6 +20,8 @@
 ### Added
 
 - **Sensor tables as CSV.** `--history` accepts a CSV (optionally gzipped) as well as feather.
+- **Plain sensor lists.** The sensor table may name its columns `sensor_index` or `sensor_id` and `read_key`. Deployment dates are optional: without them, every listed sensor is downloaded for the whole window.
+- **Time zones.** With `--timezone`, dates are read as local dates in the network's time zone, and month folders follow its calendar months. Data timestamps stay in UTC. The downloader refuses to mix time zones in one output folder.
 - **GitHub Actions:** CI (lint and tests), a scheduled data download, and this documentation site.
 
 (checking-old-downloads)=
